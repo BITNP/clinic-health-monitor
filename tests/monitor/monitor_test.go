@@ -138,15 +138,35 @@ func TestTransientInfrastructureSeverityDoesNotAlert(t *testing.T) {
 	checker := sequenceChecker(
 		internal.Result{Degraded: true, CheckedAt: baseTime},
 		failedAt(baseTime.Add(time.Second), 503),
+		healthyAt(baseTime.Add(2*time.Second)),
+	)
+	notifier := newFakeNotifier()
+	monitor := newTestMonitor(testConfig(), checker, notifier)
+	for range 3 {
+		monitor.CheckOnce(context.Background())
+	}
+	if notifier.callCount() != 0 {
+		t.Fatal(notifier.messages())
+	}
+}
+
+func TestChangingSeverityDoesNotHideContinuousFailure(t *testing.T) {
+	checker := sequenceChecker(
+		internal.Result{Degraded: true, CheckedAt: baseTime},
+		failedAt(baseTime.Add(time.Second), 503),
 		internal.Result{Degraded: true, CheckedAt: baseTime.Add(2 * time.Second)},
 		healthyAt(baseTime.Add(3*time.Second)),
 	)
 	notifier := newFakeNotifier()
 	monitor := newTestMonitor(testConfig(), checker, notifier)
-	for range 4 {
+	for range 3 {
 		monitor.CheckOnce(context.Background())
 	}
-	if notifier.callCount() != 0 {
+	if notifier.callCount() != 1 || !strings.Contains(notifier.messages()[0], "DEGRADED") {
+		t.Fatal(notifier.messages())
+	}
+	monitor.CheckOnce(context.Background())
+	if notifier.callCount() != 2 || !strings.Contains(notifier.messages()[1], "RECOVERED") {
 		t.Fatal(notifier.messages())
 	}
 }

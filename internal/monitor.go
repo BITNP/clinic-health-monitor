@@ -169,7 +169,7 @@ func (m *Monitor) handleFailure(ctx context.Context, result Result, checkedAt ti
 	m.failures++
 
 	if m.state != stateDown {
-		if m.conditionFailures < m.cfg.FailureThreshold {
+		if m.failures < m.cfg.FailureThreshold {
 			return
 		}
 

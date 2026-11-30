@@ -30,8 +30,9 @@ Found`.
 ## Outbound calls
 
 Alert messages distinguish `DEGRADED` (service remains usable with a dependency
-problem) from `DOWN` (unavailable). A condition must persist for the configured
-failure threshold before notification; down-to-degraded improvement uses the
+problem) from `DOWN` (unavailable). Consecutive unhealthy samples, including
+mixed severities, reach the failure threshold before the initial notification.
+Escalation requires consecutive down samples; down-to-degraded improvement uses the
 recovery threshold. Full recovery uses `RECOVERED`. Existing HTTP-only targets
 continue to use HTTP status codes and produce `DOWN` alerts.
 
