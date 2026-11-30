@@ -26,13 +26,15 @@ const (
 
 // Target is one HTTP health-check target.
 type Target struct {
-	Name string
-	URL  string
+	Name           string
+	URL            string
+	Infrastructure bool
 }
 
 // Config is the validated runtime configuration for the health monitor.
 type Config struct {
-	Targets []Target
+	Targets      []Target
+	MonitorToken string
 
 	Interval            time.Duration
 	Timeout             time.Duration
@@ -56,6 +58,14 @@ func Load(getenv func(string) string) (Config, error) {
 	targets, err := parseTargets(getenv)
 	if err != nil {
 		return Config{}, err
+	}
+	monitorToken := strings.TrimSpace(getenv("CLINIC_MONITOR_TOKEN"))
+	if strings.TrimSpace(getenv("MONITOR_INFRASTRUCTURE_URL")) != "" {
+		if !validMonitorToken(monitorToken) {
+			return Config{}, errors.New("CLINIC_MONITOR_TOKEN must be a nonempty ASCII bearer token when MONITOR_INFRASTRUCTURE_URL is set")
+		}
+	} else if monitorToken != "" {
+		return Config{}, errors.New("CLINIC_MONITOR_TOKEN requires MONITOR_INFRASTRUCTURE_URL")
 	}
 
 	interval, err := parsePositiveDuration("MONITOR_INTERVAL", getenv("MONITOR_INTERVAL"), defaultInterval)
@@ -136,7 +146,8 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 
 	return Config{
-		Targets: targets,
+		Targets:      targets,
+		MonitorToken: monitorToken,
 
 		Interval:            interval,
 		Timeout:             timeout,
@@ -186,6 +197,17 @@ func parseTargets(getenv func(string) string) ([]Target, error) {
 		targets = append(targets, Target{Name: frontendName, URL: frontendURL})
 	}
 
+	if raw := strings.TrimSpace(getenv("MONITOR_INFRASTRUCTURE_URL")); raw != "" {
+		endpoint, err := validateHTTPURL("MONITOR_INFRASTRUCTURE_URL", raw)
+		if err != nil {
+			return nil, errors.New("MONITOR_INFRASTRUCTURE_URL must be a valid http or https URL")
+		}
+		parsed, err := url.Parse(endpoint)
+		if err != nil || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+			return nil, errors.New("MONITOR_INFRASTRUCTURE_URL must not contain credentials, a query, or fragment")
+		}
+		targets = append(targets, Target{Name: "clinic-infrastructure", URL: endpoint, Infrastructure: true})
+	}
 	seen := make(map[string]struct{}, len(targets))
 	for _, target := range targets {
 		if target.Name == "" {

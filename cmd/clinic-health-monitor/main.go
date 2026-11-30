@@ -38,7 +38,12 @@ func main() {
 
 	monitors := make([]*internal.Monitor, 0, len(cfg.Targets))
 	for _, target := range cfg.Targets {
-		healthChecker := internal.NewHTTPChecker(target.URL, cfg.Timeout)
+		var healthChecker internal.Checker
+		if target.Infrastructure {
+			healthChecker = internal.NewInfrastructureChecker(target.URL, cfg.MonitorToken, cfg.Timeout)
+		} else {
+			healthChecker = internal.NewHTTPChecker(target.URL, cfg.Timeout)
+		}
 		monitors = append(monitors, internal.NewMonitor(internal.MonitorConfig{
 			TargetName:          target.Name,
 			TargetURL:           target.URL,

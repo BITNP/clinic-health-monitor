@@ -27,21 +27,53 @@ The monitor calls each configured target:
 - `MONITOR_FRONTEND_URL` is optional and should be the admin frontend's `GET /`
   endpoint.
 
-The contract is the same for every target:
+For ordinary backend and frontend targets:
 
 - `2xx` means healthy.
 - Any non-`2xx`, redirect, timeout, DNS failure, or connection error means
   unhealthy.
-- The response body is not parsed in v1; the HTTP status code is the contract.
+- Ordinary backend/frontend checks use HTTP status codes without parsing JSON.
 - A response-body snippet is included in alert messages for diagnostics.
 
 The frontend `/` check proves Caddy is running and serving the built
 `index.html`. It does not execute JavaScript or verify the public Traefik/TLS
 path.
 
-The current backend `/healthz` only checks Redis. A database or object-storage
-failure may still return `200`. If deeper coverage is needed, add a backend
-`/readyz` endpoint and point `MONITOR_TARGET_URL` at it.
+The backend `/healthz` checks Redis and, with replication enabled, managed
+database readiness. Enable the additional infrastructure target for independent
+PostgreSQL/SQLite connectivity, active database selection, and RustFS access.
+Do not replace the backend or frontend check with this target.
+
+Set `MONITOR_INFRASTRUCTURE_URL=http://backend:8080/internal/infrastructure` and
+`CLINIC_MONITOR_TOKEN` to the same dedicated random token configured in the
+backend. For production Podman networks, the backend URL is
+`http://systemd-clinic30:8080/internal/infrastructure`. The target name is
+`clinic-infrastructure`. Machine authentication does not use staff sessions,
+Redis, or a database. The backend's route is disabled until its token is set.
+Keep the target on a trusted network or use HTTPS across untrusted networks.
+The token is sent only to the infrastructure target, with redirects disabled;
+it is never sent to the frontend, ordinary health check, or message gateway.
+
+The JSON report must contain all four components with `status` (`up`, `down`,
+`not_configured`), `in_use`, and `database_ready`. Invalid, incomplete, or
+unauthorized responses are unavailable. PostgreSQL failure with usable SQLite,
+SQLite backup failure with usable PostgreSQL, and continued SQLite selection
+while configured PostgreSQL recovers are degraded. A blocked/unreachable active
+database, Redis failure, or RustFS bucket-access failure is unavailable. An
+unconfigured optional database is ignored; Redis and RustFS remain required.
+Connectivity is read-only and does not establish backup freshness, write
+permissions, or success of future transactions. Component results enter alert
+messages without arbitrary server fields or raw error bodies.
+
+Implementation notes (2026-11-30): approved scope is this fixed optional clinic
+target, shared bearer authentication, and thresholded degradation/recovery;
+backend/frontend checks and the monitor's own liveness remain unchanged. Tests
+cover fallback, loss of redundancy, blocked recovery, required dependency
+failures, invalid/oversized reports, token isolation, redirects, timeouts, and
+alert transitions. Full tests, race tests, vet, and formatting checks pass.
+Separate self-review fixed an initial-alert counter issue with alternating
+severity. Tests use local HTTP servers and fake notifiers, without real messages
+or production operations.
 
 ## Alert behavior
 
@@ -101,6 +133,8 @@ restart the service after changing it.
 | --- | --- | --- | --- |
 | `MONITOR_TARGET_URL` | yes | — | Backend health endpoint. |
 | `MONITOR_TARGET_NAME` | no | `clinic-backend` | Backend target name used in messages. |
+| `MONITOR_INFRASTRUCTURE_URL` | no | — | Optional authenticated backend infrastructure endpoint; adds an independent `clinic-infrastructure` monitor. No URL credentials, query, or fragment. |
+| `CLINIC_MONITOR_TOKEN` | with infrastructure URL | — | Dedicated shared ASCII bearer token without whitespace; must match the backend. Set URL/token together. |
 | `MONITOR_FRONTEND_URL` | no | — | Optional admin frontend endpoint. Empty disables frontend monitoring. |
 | `MONITOR_FRONTEND_NAME` | no | `clinic-admin-frontend` | Frontend target name used in messages. |
 | `MONITOR_INTERVAL` | no | `30s` | Delay between checks. |
@@ -241,7 +275,7 @@ errors.
 
 ## Limitations
 
-- The backend `/healthz` only checks Redis, not Postgres or S3.
+- Full dependency diagnostics require the optional infrastructure URL and token.
 - The frontend `/` check only verifies Caddy serves `index.html`; it does not
   execute JavaScript or check the public Traefik/TLS path.
 - A full clinic pod outage can produce one alert per target.
