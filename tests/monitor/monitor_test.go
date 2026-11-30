@@ -110,6 +110,47 @@ func failedAt(at time.Time, status int) internal.Result {
 	return internal.Result{StatusCode: status, Body: `{"status":"unavailable"}`, CheckedAt: at}
 }
 
+func TestInfrastructureSeverityTransitions(t *testing.T) {
+	degraded := func(at time.Time) internal.Result {
+		return internal.Result{Degraded: true, StatusCode: 200, Body: "SQLite fallback active", CheckedAt: at}
+	}
+	checker := sequenceChecker(
+		degraded(baseTime), degraded(baseTime.Add(time.Second)), degraded(baseTime.Add(2*time.Second)),
+		failedAt(baseTime.Add(3*time.Second), 503), failedAt(baseTime.Add(4*time.Second), 503), failedAt(baseTime.Add(5*time.Second), 503),
+		degraded(baseTime.Add(6*time.Second)), healthyAt(baseTime.Add(7*time.Second)),
+	)
+	notifier := newFakeNotifier()
+	monitor := newTestMonitor(testConfig(), checker, notifier)
+	for i, count := range []int{0, 0, 1, 1, 1, 2, 3, 4} {
+		monitor.CheckOnce(context.Background())
+		if notifier.callCount() != count {
+			t.Fatalf("step %d: %d notifications, want %d", i, notifier.callCount(), count)
+		}
+	}
+	for i, want := range []string{"DEGRADED", "DOWN", "DEGRADED", "RECOVERED"} {
+		if !strings.Contains(notifier.messages()[i], want) {
+			t.Fatalf("message %d: %s", i, notifier.messages()[i])
+		}
+	}
+}
+
+func TestTransientInfrastructureSeverityDoesNotAlert(t *testing.T) {
+	checker := sequenceChecker(
+		internal.Result{Degraded: true, CheckedAt: baseTime},
+		failedAt(baseTime.Add(time.Second), 503),
+		internal.Result{Degraded: true, CheckedAt: baseTime.Add(2 * time.Second)},
+		healthyAt(baseTime.Add(3*time.Second)),
+	)
+	notifier := newFakeNotifier()
+	monitor := newTestMonitor(testConfig(), checker, notifier)
+	for range 4 {
+		monitor.CheckOnce(context.Background())
+	}
+	if notifier.callCount() != 0 {
+		t.Fatal(notifier.messages())
+	}
+}
+
 func sequenceChecker(results ...internal.Result) *fakeChecker {
 	return &fakeChecker{
 		checkFunc: func(call int) internal.Result {

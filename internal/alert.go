@@ -33,7 +33,11 @@ type Recovery struct {
 // FormatDown builds the alert text sent when the target stays unhealthy.
 func FormatDown(info Down) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "[clinic-health-monitor:%s] %s DOWN\n", info.Instance, info.TargetName)
+	condition := "DOWN"
+	if info.Result.Degraded {
+		condition = "DEGRADED"
+	}
+	fmt.Fprintf(&b, "[clinic-health-monitor:%s] %s %s\n", info.Instance, info.TargetName, condition)
 	fmt.Fprintf(&b, "Target: %s\n", info.TargetURL)
 	fmt.Fprintf(&b, "First failure: %s\n", formatTime(info.FirstFailure, info.Location))
 	fmt.Fprintf(&b, "Consecutive failures: %d\n", info.Failures)

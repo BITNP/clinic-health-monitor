@@ -45,6 +45,13 @@ failure may still return `200`. If deeper coverage is needed, add a backend
 
 ## Alert behavior
 
+Checkers can distinguish degraded service from an outage. A confirmed degraded
+condition sends `DEGRADED`; an unavailable condition sends `DOWN`. Consecutive
+samples of the same condition must reach `MONITOR_FAILURE_THRESHOLD`. Escalation
+from degraded to down uses that threshold too. Improvement from down to degraded
+uses `MONITOR_RECOVERY_THRESHOLD`, and full recovery sends `RECOVERED` when
+enabled. Repeat and failed-delivery retry behavior applies to either incident.
+
 Each target uses three states: `Unknown`, `Healthy`, and `Down`. Targets have
 independent failure counters, alerts, and recovery tracking.
 

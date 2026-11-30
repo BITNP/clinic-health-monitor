@@ -29,6 +29,12 @@ Found`.
 
 ## Outbound calls
 
+Alert messages distinguish `DEGRADED` (service remains usable with a dependency
+problem) from `DOWN` (unavailable). A condition must persist for the configured
+failure threshold before notification; down-to-degraded improvement uses the
+recovery threshold. Full recovery uses `RECOVERED`. Existing HTTP-only targets
+continue to use HTTP status codes and produce `DOWN` alerts.
+
 The monitor does not accept alert requests over HTTP. It calls the configured
 `message-gateway` endpoint itself; see `message-gateway/API.md` for that
 account-scoped `send_private_msg_async` endpoint and its delivery semantics.

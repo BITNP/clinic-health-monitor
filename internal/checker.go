@@ -14,6 +14,7 @@ const maxBodyBytes = 4 << 10
 // Result describes one health-check attempt.
 type Result struct {
 	Healthy    bool
+	Degraded   bool
 	StatusCode int
 	Body       string
 	Err        error

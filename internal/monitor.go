@@ -52,9 +52,12 @@ type Monitor struct {
 	firstFailureAt time.Time
 	lastAlertAt    time.Time
 
-	alertPending bool
-	alertSent    bool
-	alertText    string
+	alertPending      bool
+	alertSent         bool
+	alertText         string
+	degraded          bool
+	candidateDegraded bool
+	conditionFailures int
 }
 
 // NewMonitor creates a monitor. A nil logger uses the standard logger.
@@ -150,22 +153,43 @@ func (m *Monitor) handleHealthy(ctx context.Context, result Result, checkedAt ti
 	m.alertPending = false
 	m.alertSent = false
 	m.alertText = ""
+	m.conditionFailures = 0
 }
 
 func (m *Monitor) handleFailure(ctx context.Context, result Result, checkedAt time.Time) {
 	m.successes = 0
+	if m.failures == 0 || m.candidateDegraded != result.Degraded {
+		m.candidateDegraded = result.Degraded
+		m.conditionFailures = 0
+	}
+	m.conditionFailures++
 	if m.state != stateDown && m.failures == 0 {
 		m.firstFailureAt = checkedAt
 	}
 	m.failures++
 
 	if m.state != stateDown {
-		if m.failures < m.cfg.FailureThreshold {
+		if m.conditionFailures < m.cfg.FailureThreshold {
 			return
 		}
 
 		m.state = stateDown
+		m.degraded = result.Degraded
 		m.logger.Printf("%s unhealthy after %d consecutive failures", m.cfg.TargetName, m.failures)
+		m.alertText = m.formatDown(result)
+		m.alertPending = true
+		m.sendAlert(ctx, checkedAt)
+		return
+	}
+	if m.degraded != result.Degraded {
+		threshold := m.cfg.FailureThreshold
+		if result.Degraded {
+			threshold = m.cfg.RecoveryThreshold
+		}
+		if m.conditionFailures < threshold {
+			return
+		}
+		m.degraded = result.Degraded
 		m.alertText = m.formatDown(result)
 		m.alertPending = true
 		m.sendAlert(ctx, checkedAt)
